@@ -1,0 +1,27 @@
+# Runs the whole thing offline: app + PostgreSQL + stripe-mock (a fake Stripe API).
+# To use your real Stripe test account instead, remove STRIPE_API_BASE and set your own keys.
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: payments, POSTGRES_USER: app, POSTGRES_PASSWORD: app }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d payments"]
+      interval: 5s
+      retries: 10
+
+  stripe-mock:
+    image: stripe/stripe-mock:latest
+    ports: ["12111:12111"]
+
+  app:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+      stripe-mock: { condition: service_started }
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/payments
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_mock}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-whsec_local_demo_secret}
+      STRIPE_API_BASE: ${STRIPE_API_BASE-http://stripe-mock:12111}
+      PUBLIC_URL: http://localhost:3000
+    ports: ["3000:3000"]

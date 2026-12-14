@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Brew &amp; Bean · Demo store</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header>
+    <div class="logo">Brew &amp; Bean</div>
+    <span class="badge">Stripe test mode demo</span>
+  </header>
+  <main>
+    <section>
+      <div id="alert"></div>
+      <h1>Fresh coffee, delivered</h1>
+      <p class="sub">Pick your items and pay securely with Stripe Checkout.</p>
+      <div class="grid" id="products"></div>
+    </section>
+    <aside>
+      <h2>Your cart</h2>
+      <div id="cart"><p class="empty">Your cart is empty.</p></div>
+      <div class="total"><span>Total</span><span id="total">₹0</span></div>
+      <input id="email" type="email" placeholder="you@example.com" autocomplete="email" />
+      <button class="pay" id="pay" disabled>Pay with Stripe</button>
+      <p class="note">Test card: 4242 4242 4242 4242, any future date, any CVC.
+        Prices are calculated on the server; the order is confirmed by a signed Stripe webhook.</p>
+    </aside>
+  </main>
+  <script type="module">
+    const money = (cents, cur = 'inr') =>
+      new Intl.NumberFormat('en-IN', { style: 'currency', currency: cur.toUpperCase(), maximumFractionDigits: 0 }).format(cents / 100);
+    const cart = new Map();
+    let products = [];
+
+    const params = new URLSearchParams(location.search);
+    if (params.has('cancelled')) {
+      document.getElementById('alert').innerHTML = '<div class="alert">Payment was cancelled. Your cart is still here.</div>';
+    }
+
+    function render() {
+      const cartEl = document.getElementById('cart');
+      const lines = [...cart.entries()].filter(([, q]) => q > 0);
+      cartEl.innerHTML = lines.length === 0 ? '<p class="empty">Your cart is empty.</p>' : lines.map(([id, q]) => {
+        const p = products.find((x) => x.id === id);
+        return `<div class="line"><span>${p.name}</span><span class="qty">
+          <button class="secondary" data-dec="${id}">−</button>${q}<button class="secondary" data-inc="${id}">+</button></span></div>`;
+      }).join('');
+      const total = lines.reduce((s, [id, q]) => s + products.find((x) => x.id === id).price_cents * q, 0);
+      document.getElementById('total').textContent = money(total);
+      document.getElementById('pay').disabled = lines.length === 0;
+    }
+
+    document.addEventListener('click', (e) => {
+      const t = e.target.closest('button'); if (!t) return;
+      const id = t.dataset.add || t.dataset.inc || t.dataset.dec;
+      if (!id) return;
+      cart.set(id, Math.max(0, Math.min(20, (cart.get(id) || 0) + (t.dataset.dec ? -1 : 1))));
+      render();
+    });
+
+    document.getElementById('pay').addEventListener('click', async (e) => {
+      e.target.disabled = true; e.target.textContent = 'Redirecting to Stripe…';
+      const res = await fetch('/api/checkout', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: document.getElementById('email').value,
+          items: [...cart.entries()].filter(([, q]) => q > 0).map(([productId, quantity]) => ({ productId, quantity })) }),
+      });
+      const body = await res.json();
+      if (res.ok) { location.href = body.checkoutUrl; return; }
+      alert(body.issues?.email ? 'Please enter a valid email.' : body.error);
+      e.target.disabled = false; e.target.textContent = 'Pay with Stripe';
+    });
+
+    products = await (await fetch('/api/products')).json();
+    document.getElementById('products').innerHTML = products.map((p) => `
+      <div class="card"><img src="${p.image_url}" alt="">
+        <div class="body"><h3>${p.name}</h3><p>${p.description}</p>
+          <div class="price">${money(p.price_cents, p.currency)}</div>
+          <button data-add="${p.id}">Add to cart</button></div></div>`).join('');
+    render();
+  </script>
+</body>
+</html>

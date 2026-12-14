@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Your order · Brew &amp; Bean</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header><a class="logo" href="/" style="text-decoration:none">Brew &amp; Bean</a><span class="badge">Stripe test mode demo</span></header>
+  <div class="order" id="order"><p class="muted">Loading your order…</p></div>
+  <script type="module">
+    const money = (c, cur) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: cur.toUpperCase(), maximumFractionDigits: 0 }).format(c / 100);
+    const id = new URLSearchParams(location.search).get('id');
+    const el = document.getElementById('order');
+    const headline = { paid: 'Thank you! Your payment is confirmed.', pending: 'Confirming your payment…',
+      failed: 'Payment failed.', expired: 'This checkout expired.', refunded: 'This order was refunded.' };
+
+    // Stripe redirects the shopper here right away, but the order only becomes "paid"
+    // when the signed webhook arrives, so we poll for a few seconds.
+    async function load(attempt = 0) {
+      const res = await fetch(`/api/orders/${id}`);
+      if (!res.ok) { el.innerHTML = '<p>Order not found.</p>'; return; }
+      const o = await res.json();
+      el.innerHTML = `
+        <span class="status ${o.status}">${o.status}</span>
+        <h1 style="margin:14px 0 4px">${headline[o.status]}</h1>
+        <p class="muted">Order ${o.id.slice(0, 8)} · ${new Date(o.created_at).toLocaleString('en-IN')}</p>
+        ${o.items.map((i) => `<div class="line"><span>${i.quantity} × ${i.name}</span><span>${money(i.unitPriceCents * i.quantity, o.currency)}</span></div>`).join('')}
+        <div class="total"><span>Total</span><span>${money(o.total_cents, o.currency)}</span></div>
+        <strong>Order history</strong>
+        <ul class="timeline">${o.history.map((h) => `<li><b>${h.to}</b> · ${h.reason} <span class="muted">${new Date(h.at).toLocaleTimeString('en-IN')}</span></li>`).join('')}</ul>`;
+      if (o.status === 'pending' && attempt < 10) setTimeout(() => load(attempt + 1), 1500);
+    }
+    load();
+  </script>
+</body>
+</html>
